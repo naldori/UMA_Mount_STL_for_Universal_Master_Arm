@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""AgileX Universal Master Arm (UMA) 고정판 + M5 볼트/너트 STL 생성기.
+"""STL generator for an AgileX Universal Master Arm (UMA) mount plate and M5 bolt/nut.
 
-치수 출처: AgileX "Six-Axis Universal Master Arm User Manual" 5.1.1 베이스 치수도
+Dimension source: the base dimension drawing in section 5.1.1 of the AgileX
+"Six-Axis Universal Master Arm User Manual"
   https://agilexsupport.yuque.com/staff-hso6mo/alxgtf/vycs12k6g00pg27r
 
-단위 mm. 판 좌표: X = 좌우, Y = 앞뒤(+Y가 USB 포트 쪽), Z = 위. 판 바닥이 Z=0.
+Units are mm. Plate frame: X = left/right, Y = front/back (+Y is the USB port side),
+Z = up. The bottom of the plate is at Z = 0.
 
-사용:  python3 make_uma_mount.py      # out/ 에 STL + 미리보기 PNG 생성
+Usage:  python3 make_uma_mount.py      # writes STL files and preview PNGs to out/
 """
 from __future__ import annotations
 
@@ -18,51 +20,53 @@ import numpy as np
 from manifold3d import CrossSection, Manifold
 
 # ─────────────────────────────────────────────────────────────────────────────
-# UMA 베이스 (공식 치수도 값). 도면 좌표: 원점 = 본체 사각형의 포트 쪽 모서리,
-# x = 돌출부 방향, y = 핸들 거치대 방향. 도면은 매뉴얼 그림(왼팔용)의 윗면도와 일치.
+# UMA base (values from the official dimension drawing). Drawing frame: origin = the
+# port-side corner of the main body rectangle, x = toward the protruding lobe,
+# y = toward the handle rest. The drawing matches a top view of the left-arm unit
+# shown in the manual figures.
 # ─────────────────────────────────────────────────────────────────────────────
 UMA = dict(
-    main_w=95.0, main_d=80.0,          # 본체 사각형
-    total_w=145.5, total_d=109.3,      # 전체 외곽
-    lobe_y0=109.3 - 91.8,              # 돌출부가 포트 쪽에서 물러난 거리 (=17.5)
-    step_x=105.49,                     # 핸들 쪽으로 튀어나온 부분의 시작 x
-    slot_x=(12.5, 12.5 + 68.75),       # 고정 슬롯 중심 x  (간격 68.75)
-    slot_y=(5.0, 75.0),                # 고정 슬롯 중심 y  (간격 70.00)
-    slot_w=5.5,                        # 슬롯 폭 (R2.75) → M5까지 통과
-    slot_len=8.2,                      # 슬롯 길이: 도면 그림에서 읽은 근사값 (미리보기 전용)
-    flange_t=3.0,                      # 베이스 판 두께: 그림에서 본 추정값 (미리보기 전용)
+    main_w=95.0, main_d=80.0,          # main body rectangle
+    total_w=145.5, total_d=109.3,      # overall footprint
+    lobe_y0=109.3 - 91.8,              # setback of the lobe on the port side (= 17.5)
+    step_x=105.49,                     # x where the part extending toward the handle side begins
+    slot_x=(12.5, 12.5 + 68.75),       # mounting slot centres in x (spacing 68.75)
+    slot_y=(5.0, 75.0),                # mounting slot centres in y (spacing 70.00)
+    slot_w=5.5,                        # slot width (R2.75): passes up to M5
+    slot_len=8.2,                      # slot length: approximate, read from the drawing image (preview only)
+    flange_t=3.0,                      # base plate thickness: estimated from a figure (preview only)
 )
 CX, CY = UMA["total_w"] / 2, UMA["total_d"] / 2
 
 # ─────────────────────────────────────────────────────────────────────────────
-# 고정판 설정 (조정 가능)
+# Mount plate settings (adjustable)
 # ─────────────────────────────────────────────────────────────────────────────
 P = dict(
-    plate_t=10.0,             # 판 두께
-    ear_w=28.0,               # 좌우 날개 폭 (C클램프 자리 + 책상 나사 구멍)
-    margin_y=6.0,             # 앞뒤 여유
+    plate_t=10.0,             # plate thickness
+    ear_w=28.0,               # width of each side wing (C-clamp area + desk screw holes)
+    margin_y=6.0,             # front/back margin
     plate_corner_r=8.0,
-    chamfer=1.0,              # 윗면 모서리 모따기
+    chamfer=1.0,              # top edge chamfer
 
-    # UMA 고정: 위에서 M5 볼트 → 판 아랫면 육각 포켓 속 M5 너트
-    bolt_hole_d=5.6,          # 볼트 관통 구멍
-    nut_pocket_af=8.4,        # 육각 포켓 대변 거리 (M5 너트 8.0 + 여유)
+    # UMA fastening: M5 bolt from the top into an M5 nut held in a hex pocket on the underside
+    bolt_hole_d=5.6,          # bolt clearance hole
+    nut_pocket_af=8.4,        # hex pocket across flats (M5 nut 8.0 + clearance)
     nut_pocket_depth=6.0,
-    bridge_skin=0.25,         # 포켓 천장을 깨끗이 뽑기 위한 1레이어 막 (조립 때 볼트로 뚫음)
+    bridge_skin=0.25,         # one-layer skin so the pocket ceiling bridges cleanly (pierced at assembly)
 
-    # 위치결정 턱: 베이스 가장자리 5곳을 잡아 옆으로 밀리지 않게 함
+    # Locating tabs: hold the base at five edge positions so it cannot slide sideways
     tab_h=3.0, tab_t=2.5, tab_gap=0.5,
 
-    # 책상 고정용 접시머리 나사 구멍 (네 귀퉁이)
+    # Countersunk screw holes for fixing the plate to a desk (four corners)
     desk_hole_d=4.5, desk_csk_d=9.0, desk_hole_inset=10.0,
 )
 
-# 출력용 M5 볼트/너트
+# Printable M5 bolt and nut
 F = dict(
     d=5.0, pitch=0.8,
-    bolt_len=12.0,            # 머리 아래 길이. 베이스 판 두께 2~5mm 범위에서 판 밑으로 안 나옴
-    bolt_r_off=-0.10,         # 볼트 나사산 반경 보정 (출력 공차)
-    nut_r_off=+0.18,          # 너트 나사산 반경 보정
+    bolt_len=12.0,            # length under the head; stays inside the plate for a 2-5 mm base plate
+    bolt_r_off=-0.10,         # radial offset of the bolt thread (print tolerance)
+    nut_r_off=+0.18,          # radial offset of the nut thread
     hex_af=8.0, head_h=3.6, flange_d=10.0, flange_h=1.2,
     nut_h=5.6,
 )
@@ -71,10 +75,10 @@ SEG = 96
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# 형상 도우미
+# Geometry helpers
 # ─────────────────────────────────────────────────────────────────────────────
 def rect_d(x0: float, x1: float, y0: float, y1: float) -> CrossSection:
-    """도면 좌표의 사각형 → 판 좌표 단면."""
+    """Rectangle given in drawing coordinates, returned as a cross-section in the plate frame."""
     return CrossSection.square((x1 - x0, y1 - y0)).translate((x0 - CX, CY - y1))
 
 
@@ -102,12 +106,13 @@ def hexagon(af: float) -> CrossSection:
 
 
 def uma_footprint() -> CrossSection:
-    """UMA 베이스 바닥 외곽선 (판 좌표, 왼팔용 기준)."""
+    """Outline of the UMA base (plate frame, left-arm unit)."""
     u = UMA
     fp = (rect_d(0, u["main_w"], 0, u["main_d"])
           + rect_d(u["main_w"] - 1, u["total_w"], u["lobe_y0"], u["main_d"])
           + rect_d(u["step_x"], u["total_w"], u["main_d"] - 1, u["total_d"]))
-    # 핸들 쪽 돌출부의 큰 라운드(R≈10)와 나머지 모서리 라운드(R≈3) — 도면 그림에서 읽은 근사값
+    # Large fillet on the handle-side lobe (R≈10) and the other corner fillets (R≈3):
+    # approximations read from the drawing image
     r = 10.0
     fp = fp - rect_d(u["step_x"], u["step_x"] + r, u["total_d"] - r, u["total_d"])
     fp = fp + CrossSection.circle(r, SEG).translate(pt_d(u["step_x"] + r, u["total_d"] - r))
@@ -121,7 +126,7 @@ def slot_centers() -> list[tuple[float, float]]:
 
 
 def letter(ch: str) -> CrossSection:
-    """6.5 x 10 mm 블록 글자 (L, R)."""
+    """6.5 x 10 mm block letter (L or R)."""
     sq = lambda x0, x1, y0, y1: CrossSection.square((x1 - x0, y1 - y0)).translate((x0, y0))
     if ch == "L":
         return sq(0, 2, 0, 10) + sq(0, 6.5, 0, 2)
@@ -131,7 +136,7 @@ def letter(ch: str) -> CrossSection:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# 고정판
+# Mount plate
 # ─────────────────────────────────────────────────────────────────────────────
 def build_plate(side: str = "left") -> tuple[Manifold, dict]:
     t, c, eps = P["plate_t"], P["chamfer"], 0.01
@@ -142,26 +147,26 @@ def build_plate(side: str = "left") -> tuple[Manifold, dict]:
     top = slab(rrect(W - 2 * c, D - 2 * c, P["plate_corner_r"] - c), t - eps, t)
     plate = Manifold.batch_hull([lower, top])
 
-    # 위치결정 턱 (도면 좌표로 정의: 가장자리에서 tab_gap 만큼 띄움)
+    # Locating tabs (defined in drawing coordinates, offset from each edge by tab_gap)
     g, th = P["tab_gap"], P["tab_t"]
     u = UMA
     tabs = [
-        rect_d(-g - th, -g, 28, 52),                                    # 본체 왼쪽 변
-        rect_d(u["total_w"] + g, u["total_w"] + g + th, 45, 80),         # 돌출부 바깥 변
-        rect_d(30, 65, u["main_d"] + g, u["main_d"] + g + th),           # 본체 핸들 쪽 변
-        rect_d(120, 138, u["total_d"] + g, u["total_d"] + g + th),       # 돌출부 핸들 쪽 변
-        rect_d(112, 138, u["lobe_y0"] - g - th, u["lobe_y0"] - g),       # 돌출부 포트 쪽 변
+        rect_d(-g - th, -g, 28, 52),                                    # left edge of the main body
+        rect_d(u["total_w"] + g, u["total_w"] + g + th, 45, 80),         # outer edge of the lobe
+        rect_d(30, 65, u["main_d"] + g, u["main_d"] + g + th),           # handle-side edge of the main body
+        rect_d(120, 138, u["total_d"] + g, u["total_d"] + g + th),       # handle-side edge of the lobe
+        rect_d(112, 138, u["lobe_y0"] - g - th, u["lobe_y0"] - g),       # port-side edge of the lobe
     ]
     for cs in tabs:
         plate += slab(cs, t - eps, t + P["tab_h"])
 
-    # UMA 고정 볼트 구멍 + 아랫면 너트 포켓 (+ 1레이어 브리지 막)
+    # Bolt holes for the UMA + nut pockets on the underside (+ one-layer bridging skin)
     pd = P["nut_pocket_depth"]
     for (x, y) in slot_centers():
         plate -= cyl(P["bolt_hole_d"], pd + P["bridge_skin"], t + 1, x, y)
         plate -= slab(hexagon(P["nut_pocket_af"]).translate((x, y)), -1, pd)
 
-    # 책상 고정용 접시머리 구멍
+    # Countersunk holes for fixing the plate to a desk
     hx, hy = W / 2 - P["desk_hole_inset"], D / 2 - P["desk_hole_inset"]
     r_csk, r_thru = P["desk_csk_d"] / 2, P["desk_hole_d"] / 2
     depth = r_csk - r_thru
@@ -173,7 +178,7 @@ def build_plate(side: str = "left") -> tuple[Manifold, dict]:
     if side == "right":
         plate = plate.mirror((1, 0, 0))
 
-    # 좌/우 표시 (왼쪽 날개에 음각 0.6mm)
+    # Left/right mark (engraved 0.6 mm deep on the left wing)
     mark = letter("L" if side == "left" else "R").translate((-W / 2 + P["ear_w"] / 2 - 3.25 - 1.5, -5))
     plate -= slab(mark, t - 0.6, t + 1)
 
@@ -181,7 +186,7 @@ def build_plate(side: str = "left") -> tuple[Manifold, dict]:
 
 
 def build_uma_ghost(side: str = "left") -> Manifold:
-    """미리보기용 UMA 베이스 판(슬롯 포함). 출력물 아님."""
+    """UMA base plate with slots, for preview renders only. Not a printed part."""
     t = P["plate_t"]
     fp = uma_footprint()
     sl = UMA["slot_len"] - UMA["slot_w"]
@@ -192,24 +197,24 @@ def build_uma_ghost(side: str = "left") -> Manifold:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# M5 볼트 / 너트 (ISO 미터 나사, 오른나사)
+# M5 bolt / nut (ISO metric thread, right-handed)
 # ─────────────────────────────────────────────────────────────────────────────
 def thread_solid(d: float, pitch: float, length: float, r_off: float = 0.0,
                  seg: int = 72, div_per_turn: int = 36) -> Manifold:
-    """z=0..length 의 나사산 솔리드. 단면을 1피치당 360° 비틀어 올려 나선을 만든다."""
+    """Threaded solid from z=0 to z=length. The cross-section is twisted 360° per pitch to form the helix."""
     H = math.sqrt(3) / 2 * pitch
     r_maj = d / 2 + r_off
     r_min = d / 2 - 0.625 * H + r_off
     pts = []
     for i in range(seg):
         u = i / seg
-        up = min(u, 1 - u)                     # 산 꼭대기 중심에서의 거리 (0..0.5 피치)
+        up = min(u, 1 - u)                     # distance from the crest centre (0..0.5 pitch)
         if up <= 1 / 16:
-            r = r_maj                          # 산 평탄부 P/8
+            r = r_maj                          # crest flat, P/8
         elif up <= 6 / 16:
-            r = r_maj - (up - 1 / 16) / (5 / 16) * (r_maj - r_min)   # 30° 플랭크
+            r = r_maj - (up - 1 / 16) / (5 / 16) * (r_maj - r_min)   # 30° flank
         else:
-            r = r_min                          # 골 평탄부 P/4
+            r = r_min                          # root flat, P/4
         a = 2 * math.pi * u
         pts.append((r * math.cos(a), r * math.sin(a)))
     turns = length / pitch
@@ -228,10 +233,10 @@ def hex_body(af: float, h: float, chamfer_bottom: float = 0.5, chamfer_top: floa
 
 
 def build_bolt() -> Manifold:
-    """출력 자세 그대로: 머리가 바닥(Z=0), 나사가 위로."""
+    """Built in print orientation: head on the bed (Z=0), thread pointing up."""
     hh, fh, fd, L = F["head_h"], F["flange_h"], F["flange_d"], F["bolt_len"]
     head = hex_body(F["hex_af"], hh + 0.01)
-    # 플랜지: 육각 머리에서 45°로 퍼져 올라가 서포트 없이 출력됨
+    # Flange: flares out from the hex head at 45° so it prints without supports
     flare = cyl(F["hex_af"], hh - (fd - F["hex_af"]) / 2, hh, d_top=fd)
     flange = cyl(fd, hh, hh + fh)
     r_maj = F["d"] / 2 + F["bolt_r_off"]
@@ -257,7 +262,7 @@ def build_nut() -> Manifold:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# STL 저장 / 검사
+# Writing and checking STL files
 # ─────────────────────────────────────────────────────────────────────────────
 def mesh_arrays(m: Manifold) -> tuple[np.ndarray, np.ndarray]:
     mesh = m.to_mesh()
@@ -286,7 +291,7 @@ def check(m: Manifold, name: str) -> None:
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# 미리보기 렌더러 (z-버퍼, 직교 투영, 외곽선)
+# Preview renderer (z-buffer, orthographic projection, outlines)
 # ─────────────────────────────────────────────────────────────────────────────
 def render(parts, path: Path, az=35.0, el=28.0, size=(1500, 1050), ss=2, bg=(246, 247, 249)):
     """parts: [(Manifold, (r,g,b)), ...]"""
@@ -347,7 +352,7 @@ def render(parts, path: Path, az=35.0, el=28.0, size=(1500, 1050), ss=2, bg=(246
             zb[hit] = z[hit]
             img[y0:y1 + 1, x0:x1 + 1][hit] = col * s
             nbuf[y0:y1 + 1, x0:x1 + 1][hit] = nn
-    # 외곽선: 깊이 단차 + 면 꺾임
+    # Outlines: depth steps + creases between faces
     zz = np.where(zbuf < -1e17, mn[2] - 50.0, zbuf)
     edge = np.zeros((H, W), bool)
     thr = 0.12 * max(1.0, 7.0 / scale)
@@ -384,12 +389,12 @@ def main() -> None:
     write_stl(nut, out / "nut_M5.stl")
 
     pts = slot_centers()
-    print(f"  판 {info['W']:.1f} x {info['D']:.1f} x {info['t']:.0f} mm, "
-          f"볼트 구멍 간격 {abs(pts[1][0] - pts[0][0]):.2f} x {abs(pts[2][1] - pts[0][1]):.2f} mm")
+    print(f"  plate {info['W']:.1f} x {info['D']:.1f} x {info['t']:.0f} mm, "
+          f"bolt hole pattern {abs(pts[1][0] - pts[0][0]):.2f} x {abs(pts[2][1] - pts[0][1]):.2f} mm")
 
     blue, grey, steel = (84, 140, 214), (150, 154, 160), (226, 172, 70)
     t = P["plate_t"]
-    # 조립 미리보기: 판 + UMA 베이스 판(회색) + 볼트 4개
+    # Assembly preview: plate + UMA base plate (grey) + four bolts
     seat = t + UMA["flange_t"] + 0.1
     head_total = F["head_h"] + F["flange_h"]
     placed = [bolt.rotate((180, 0, 0)).translate((x, y, seat + head_total)) for (x, y) in pts]
@@ -397,11 +402,11 @@ def main() -> None:
     render(asm, out / "preview_assembly_LEFT.png", az=-28, el=34)
     render([(plates["left"], blue)], out / "preview_plate_LEFT_top.png", az=-28, el=34)
     render([(plates["left"].rotate((0, 180, 0)), blue)], out / "preview_plate_LEFT_bottom.png", az=-28, el=34)
-    # 좌/우 비교 (바로 위에서 본 모습)
+    # Left/right comparison (seen from directly above)
     both = [(plates["left"].translate((0, 70, 0)), blue), (build_uma_ghost("left").translate((0, 70, 0)), grey),
             (plates["right"].translate((0, -70, 0)), blue), (build_uma_ghost("right").translate((0, -70, 0)), grey)]
     render(both, out / "preview_LEFT_vs_RIGHT_topview.png", az=0, el=89.9, size=(1100, 1400))
-    # 볼트 / 너트 확대
+    # Bolt / nut close-up
     render([(bolt.translate((-7, 0, 0)), steel), (nut.translate((7, 0, 0)), steel)],
            out / "preview_bolt_nut.png", az=30, el=24, size=(1200, 900))
     print("saved:", *(p.name for p in sorted(out.iterdir())))

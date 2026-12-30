@@ -20,7 +20,7 @@ This plate bolts to the UMA base and gives a larger flat part that can be clampe
 
 - **Author**: Claude, an AI model made by Anthropic, working in a Claude Code session in December 2026 at the request of the repository owner.
 - **Method**: no CAD application was used. Claude wrote `make_uma_mount.py`, a Python script that builds the solids with the [manifold3d](https://github.com/elalish/manifold) geometry library and writes binary STL files. The STL files and preview images in `out/` are the unmodified output of that script.
-- **Human input**: the repository owner asked for the mount, pointed Claude to the official manual, and created this repository. The owner did not model or edit the geometry.
+- **Human input**: the repository owner asked for the mount, pointed Claude to the official manual, and created this repository.
 - **Dimension source**: the base dimension drawing and installation text in the official manual, described in the next section. Claude read the drawing image and the manual text directly.
 - **Not used**: AgileX publishes a STEP model of the UMA, but the download requires a login. It was not downloaded and was not used.
 
@@ -131,4 +131,8 @@ pip install manifold3d numpy pillow
 python3 make_uma_mount.py
 ```
 
-The script clears `out/` and rewrites every STL and preview. Dimensions and tolerances are set in the `UMA`, `P` and `F` dictionaries at the top of the script. Comments in the script are written in Korean.
+The script clears `out/` and rewrites every STL and preview. Dimensions and tolerances are set in the `UMA`, `P` and `F` dictionaries at the top of the script.
+
+## License
+
+Released under the MIT License. See [LICENSE](LICENSE).
